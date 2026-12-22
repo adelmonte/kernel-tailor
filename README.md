@@ -81,7 +81,13 @@ failing to boot.
 
 ## Tested
 
-TESTED
+Once so far (2026-12-22): a scan of one machine (Intel Coffee Lake, xfs root), `config`
+with the server profile and gcc, and one build of Linux 7.4 with `package-build`. All
+407 things the scan asked for were in the result, which has 393 modules and makes a
+34 MB package. It took 41 minutes at idle priority beside other builds.
+
+Not tested: booting that kernel, the default compiler and LTO (clang, full), and the
+desktop and laptop profiles beyond their configuration.
 
 ## Building
 
