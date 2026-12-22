@@ -34,10 +34,14 @@ impl Report {
     }
 
     /// The modules and symbols each later release has to go on building.
-    pub fn required(&self) -> String {
+    pub fn required(&self, set: &Settings) -> String {
         let mut out = String::from("# What this machine needs: a name, then the symbols any of which provides it.\n# Written by kernel-tailor; package.build checks each release against it.\n");
         for w in self.wants.iter().filter(|w| !self.dropped.contains(&w.name)) {
             out += &format!("{} {}\n", w.name, w.symbols.iter().cloned().collect::<Vec<_>>().join(" "));
+        }
+        // Kconfig drops this one without a word when the compiler isn't clang.
+        for c in crate::tune::lto(set).iter().filter(|c| c.value == "y" && c.symbol != "LTO_NONE") {
+            out += &format!("lto {}\n", c.symbol);
         }
         out
     }
@@ -133,7 +137,7 @@ mod tests {
     fn passes_only_with_everything_there() {
         let r = report("CONFIG_NVME=y\nCONFIG_NET=y\nCONFIG_WIFI=m\nCONFIG_NR_CPUS=8\n", "ignore = [\"away\"]");
         assert!(r.ok() && r.skipped.contains(&"maybe".to_string()));
-        assert!(r.required().contains("\nwifi WIFI\n") && r.required().contains("\nnvme NVME\n"));
+        assert!(r.required(&Settings::parse("").unwrap()).contains("\nwifi WIFI\n") && r.required(&Settings::parse("").unwrap()).contains("\nnvme NVME\n") && r.required(&Settings::parse("").unwrap()).contains("\nlto LTO_CLANG_FULL\n"));
     }
 
     #[test]
@@ -154,7 +158,7 @@ mod tests {
         let r = report("CONFIG_NET=y\nCONFIG_NR_CPUS=8\n", "drop = [\"NVME\", \"WIFI\"]\nignore = [\"nvme\", \"away\"]");
         assert_eq!(missing(&r), ["nvme"]);
         assert!(r.missing[0].3 && r.dropped == ["wifi"]);
-        assert!(!r.required().contains("wifi"));
+        assert!(!r.required(&Settings::parse("").unwrap()).contains("wifi"));
     }
 
     #[test]

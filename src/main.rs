@@ -19,7 +19,7 @@ use dotconfig::DotConfig;
 use kconfig::Kconfig;
 use makefile::Makefiles;
 use scan::Scan;
-use settings::Settings;
+use settings::{Compiler, Settings};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -178,7 +178,7 @@ struct On {
 
 impl On {
     fn config(&self, dir: &Path, base: &Path, kernel: Option<String>, all: bool) -> Result<()> {
-        source::tools(self.set.compiler)?;
+        let ask = source::tools(self.set.compiler)?;
         let base = DotConfig::load(base)?;
         let tree = match (&self.source, kernel) {
             (Some(s), _) => s.clone(),
@@ -189,21 +189,21 @@ impl On {
         println!("Linux {version}");
         let out = self.cache.join(format!("config-{}", std::process::id()));
         std::fs::create_dir_all(&out)?;
-        let done = self.make_config(&tree, &out, &base, all);
+        let done = self.make_config(&tree, &out, &base, ask, all);
         let _ = std::fs::remove_dir_all(&out);
         let (text, report) = done?;
         std::fs::create_dir_all(dir)?;
         std::fs::write(dir.join("config"), text)?;
-        std::fs::write(dir.join("config.required"), report.required())?;
+        std::fs::write(dir.join("config.required"), report.required(&self.set))?;
         println!("wrote {}", dir.join("config").display());
         verdict(&report)
     }
 
-    fn make_config(&self, tree: &Path, out: &Path, base: &DotConfig, all: bool) -> Result<(String, check::Report)> {
+    fn make_config(&self, tree: &Path, out: &Path, base: &DotConfig, ask: Compiler, all: bool) -> Result<(String, check::Report)> {
         let file = out.join(".config");
         let make = |c: &DotConfig| -> Result<DotConfig> {
             std::fs::write(&file, c.text())?;
-            source::olddefconfig(tree, out, self.set.compiler)?;
+            source::olddefconfig(tree, out, ask)?;
             DotConfig::load(&file)
         };
         // The full configuration as this release and compiler have it.
@@ -213,7 +213,14 @@ impl On {
         let (wants, _) = trim::resolve(check::candidates(&self.scan, &self.set, &self.extra), &makefiles, &kconfig);
         let dropped: BTreeSet<String> = self.set.drop.iter().cloned().collect();
         let mut keep = trim::closure(&wants, &full, &kconfig, &dropped);
-        let (changes, notes) = tune::plan(&self.set, &self.scan, &full);
+        let (mut changes, mut notes) = tune::plan(&self.set, &self.scan, &full);
+        let lto = tune::lto(&self.set);
+        let blind = ask != self.set.compiler;
+        if blind {
+            notes.push("clang, lld and llvm aren't all installed here: gcc was asked what a compiler can do, and the LTO choice is left for the build to take".into());
+        } else {
+            changes.extend(tune::lto(&self.set));
+        }
 
         // Kconfig silently turns off what it thinks can't be: look at what came
         // out, and put back all that the lost ones mention, until nothing is lost.
@@ -280,7 +287,8 @@ impl On {
         if !self.scan.out_of_tree.is_empty() {
             println!("note: loaded on this machine but not part of the kernel, so they need a package built for it: {}", self.scan.out_of_tree.iter().cloned().collect::<Vec<_>>().join(" "));
         }
-        Ok((std::fs::read_to_string(&file)?, report))
+        let text = std::fs::read_to_string(&file)?;
+        Ok((if blind { tune::force(&text, &lto) } else { text }, report))
     }
 
     fn check(&self, file: &Path) -> Result<(DotConfig, String)> {

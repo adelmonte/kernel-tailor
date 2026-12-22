@@ -98,23 +98,21 @@ pub fn version_of(tree: &Path) -> Result<String> {
 }
 
 /// Kconfig asks the compiler and pahole what they can do and drops every
-/// option they can't, so the ones the build uses have to be here.
-pub fn tools(compiler: Compiler) -> Result<()> {
-    let mut need = vec!["make", "flex", "bison", "perl", "pahole"];
-    match compiler {
-        Compiler::Clang => need.extend(["clang", "ld.lld", "llvm-ar", "llvm-nm"]),
-        Compiler::Gcc => need.extend(["gcc", "ld"]),
-    }
+/// option they can't, so they have to be here. The compiler to ask with is
+/// gcc when clang is wanted but only on the build server.
+pub fn tools(compiler: Compiler) -> Result<Compiler> {
     let path = std::env::var_os("PATH").unwrap_or_default();
-    let missing: Vec<&str> = need.into_iter().filter(|t| !std::env::split_paths(&path).any(|d| d.join(t).exists())).collect();
-    if !missing.is_empty() {
-        bail!(
-            "not installed: {}. The kernel's configuration depends on them; without them options would be lost{}",
-            missing.join(", "),
-            if missing.contains(&"clang") { " (or set compiler = \"gcc\")" } else { "" }
-        );
+    let missing = |names: &[&'static str]| -> Vec<&'static str> { names.iter().copied().filter(|t| !std::env::split_paths(&path).any(|d| d.join(t).exists())).collect() };
+    let mut lost = missing(&["make", "flex", "bison", "perl", "pahole"]);
+    let mut ask = compiler;
+    if compiler == Compiler::Gcc || !missing(&["clang", "ld.lld", "llvm-ar", "llvm-nm"]).is_empty() {
+        lost.extend(missing(&["gcc", "ld"]));
+        ask = Compiler::Gcc;
     }
-    Ok(())
+    if !lost.is_empty() {
+        bail!("not installed: {}. The kernel's configuration depends on them; without them options would be lost", lost.join(", "));
+    }
+    Ok(ask)
 }
 
 /// `make olddefconfig` on the .config in `out`, outside the source tree.

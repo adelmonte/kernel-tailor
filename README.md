@@ -57,9 +57,10 @@ put back with all it depends on, and if something is still missing the command
 fails and names it.
 
 The settings are in `/etc/kernel-tailor.toml`; `contrib/kernel-tailor.toml` lists
-them with their defaults. The compiler that will build the kernel, `flex`,
-`bison` and `pahole` have to be installed, because Kconfig drops options they
-can't build.
+them with their defaults. `gcc`, `flex`, `bison` and `pahole` have to be
+installed, because Kconfig drops options they can't build. With
+`compiler = "clang"` and no clang on this machine, the LTO choice is written in
+unchecked and the build fails if it isn't taken.
 
 The kernel source is the latest stable release, fetched to
 `~/.cache/kernel-tailor` and checked against the kernel's signing keys

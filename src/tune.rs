@@ -75,16 +75,6 @@ pub fn plan(set: &Settings, scan: &Scan, full: &DotConfig) -> (Vec<Change>, Vec<
         Preempt::None => "PREEMPT_NONE",
     }]);
 
-    // Compiler
-    if set.compiler == Compiler::Clang {
-        put(false, &["LTO_NONE", "LTO_CLANG_FULL", "LTO_CLANG_THIN"]);
-        put(true, &[match set.lto {
-            Lto::Full => "LTO_CLANG_FULL",
-            Lto::Thin => "LTO_CLANG_THIN",
-            Lto::Off => "LTO_NONE",
-        }]);
-    }
-
     // Memory and scheduling
     put(false, &["TRANSPARENT_HUGEPAGE_ALWAYS", "TRANSPARENT_HUGEPAGE_MADVISE", "TRANSPARENT_HUGEPAGE_NEVER"]);
     put(true, &["TRANSPARENT_HUGEPAGE", match set.hugepages {
@@ -116,6 +106,30 @@ pub fn plan(set: &Settings, scan: &Scan, full: &DotConfig) -> (Vec<Change>, Vec<
     c.push(Change { symbol: "LOCALVERSION", value: "\"\"".into() });
     c.push(Change { symbol: "DEFAULT_HOSTNAME", value: "\"(none)\"".into() });
     (c, notes)
+}
+
+/// Link-time optimization, which Kconfig only offers when it's asked with clang.
+pub fn lto(set: &Settings) -> Vec<Change> {
+    if set.compiler == Compiler::Gcc {
+        return vec![];
+    }
+    let chosen = match set.lto {
+        Lto::Full => "LTO_CLANG_FULL",
+        Lto::Thin => "LTO_CLANG_THIN",
+        Lto::Off => "LTO_NONE",
+    };
+    ["LTO_NONE", "LTO_CLANG_FULL", "LTO_CLANG_THIN"].into_iter().map(|s| Change { symbol: s, value: if s == chosen { "y" } else { "n" }.into() }).collect()
+}
+
+/// Write changes into a finished .config as they are, for the build's own
+/// `make olddefconfig` to take.
+pub fn force(text: &str, changes: &[Change]) -> String {
+    let named = |l: &str| changes.iter().any(|c| l.starts_with(&format!("CONFIG_{}=", c.symbol)) || l == format!("# CONFIG_{} is not set", c.symbol));
+    let mut out: String = text.lines().filter(|l| !named(l)).map(|l| format!("{l}\n")).collect();
+    for c in changes {
+        out += &if c.value == "n" { format!("# CONFIG_{} is not set\n", c.symbol) } else { format!("CONFIG_{}={}\n", c.symbol, c.value) };
+    }
+    out
 }
 
 /// Make the changes, except that nothing a wanted module needs is turned off.
@@ -154,6 +168,7 @@ mod tests {
         let mut cfg = DotConfig::parse("CONFIG_ARCH_HAS_PREEMPT_LAZY=y\nCONFIG_HYPERVISOR_GUEST=y\nCONFIG_CPU_SUP_AMD=y\nCONFIG_CPU_SUP_INTEL=y\n");
         let (changes, _) = plan(&Settings::parse(set).unwrap(), &scan, &cfg);
         apply(&mut cfg, &changes, &BTreeSet::from(["PINCTRL_AMD".into()]));
+        apply(&mut cfg, &lto(&Settings::parse(set).unwrap()), &BTreeSet::new());
         cfg
     }
 
@@ -181,6 +196,13 @@ mod tests {
     fn preemption_a_kernel_lacks_becomes_lazy() {
         let c = planned("profile = \"server\"", "GenuineIntel", false);
         assert!(c.on("PREEMPT_LAZY") && !c.on("PREEMPT_VOLUNTARY"));
+    }
+
+    #[test]
+    fn lto_can_be_written_without_clang() {
+        let t = force("CONFIG_A=y\nCONFIG_LTO_NONE=y\n", &lto(&Settings::parse("lto = \"thin\"").unwrap()));
+        assert_eq!(t, "CONFIG_A=y\n# CONFIG_LTO_NONE is not set\n# CONFIG_LTO_CLANG_FULL is not set\nCONFIG_LTO_CLANG_THIN=y\n");
+        assert!(lto(&Settings::parse("compiler = \"gcc\"").unwrap()).is_empty());
     }
 
     #[test]
