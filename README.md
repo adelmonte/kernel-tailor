@@ -87,7 +87,12 @@ with the server profile and gcc, and one build of Linux 7.4 with `package-build`
 34 MB package. It took 41 minutes at idle priority beside other builds.
 
 Not tested: booting that kernel, the default compiler and LTO (clang, full), and the
-desktop and laptop profiles beyond their configuration.
+desktop and laptop profiles beyond their configuration. Nor AMD machines, RAID, LVM,
+virtual machines, `scan` as root, the service, `add` without `--dry-run`, and this
+project's own `packaging/package.build`.
+
+`data/generic.config` started as a distribution's generic x86-64 configuration for
+7.3, cleaned by `packaging/generic-config.sh`.
 
 ## Building
 
