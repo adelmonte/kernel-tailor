@@ -1,0 +1,2 @@
+description = "Records the modules and devices this machine uses, for kernel-tailor"
+run = "/usr/bin/kernel-tailor scan --watch 60"

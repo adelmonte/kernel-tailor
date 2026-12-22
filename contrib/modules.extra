@@ -1,0 +1,2 @@
+# More modules to keep in the tailored kernel, one to a line.
+# What is always kept is in /usr/share/kernel-tailor/keep.list.

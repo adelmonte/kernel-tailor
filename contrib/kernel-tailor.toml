@@ -1,0 +1,18 @@
+# /etc/kernel-tailor.toml: every line is optional, and shown with what holds
+# without it for profile = "desktop".
+
+# name = "linux-native"     # the package: linux-<something>
+# profile = "desktop"       # desktop | laptop | server
+# compiler = "clang"        # clang | gcc
+# lto = "full"              # full | thin | off (server: thin); gcc has none
+# hz = 1000                 # 100 | 250 | 300 | 1000 (server: 250)
+# preempt = "full"          # full | lazy (server); voluntary and none only where the kernel still has them
+# hugepages = "always"      # always | madvise (laptop, server)
+# mitigations = true        # false compiles out CPU_MITIGATIONS
+# hardening = "default"     # default | off
+# guest = false             # keep support for running inside a VM (server: true)
+# boot_builtin = true       # build the root filesystem's and boot disk's drivers in
+# cpus = "detect"           # or a number, for NR_CPUS
+# drop = []                 # symbols to turn off, e.g. ["DRM_I915"]
+# keep = []                 # symbols or modules to keep on
+# ignore = []               # scanned modules that no longer exist in the kernel

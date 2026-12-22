@@ -1,0 +1,8 @@
+# Newest of kernel.org's mainline (rc) and latest stable, as a pkgver (7.5-rc1 -> 7.5rc1).
+# Release candidates only count with `buildbot set @NAME@ prereleases on`.
+[@NAME@]
+source = "regex"
+url = "https://www.kernel.org/releases.json"
+regex = "(?:\"moniker\": \"mainline\",\\s*\"version\"|\"latest_stable\": \\{\\s*\"version\"): \"([0-9.]+(?:-rc[0-9]+)?)\""
+from_pattern = "-rc"
+to_pattern = "rc"

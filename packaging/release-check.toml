@@ -1,0 +1,4 @@
+# Released by hand, like the other tools here: there is no public repo to watch yet.
+[kernel-tailor]
+source = "manual"
+manual = "0.1.0"

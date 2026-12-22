@@ -1,0 +1,193 @@
+# Maintainer: adelmonte
+
+# kernel.org's kernel with a configuration for one machine, written by
+# kernel-tailor. `config` is the configuration; `config.required` lists what the
+# machine needs, and prepare() stops the build when a release no longer gives it.
+# Yours to edit: `kernel-tailor add` only changes pkgver, pkgrel, _patches and
+# sha256sums here.
+
+pkgbase=@NAME@
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Linux tailored to one machine'
+url='https://www.kernel.org/'
+arch=(x86_64)
+license=(GPL-2.0-only)
+makedepends=(
+  bc
+@COMPILER_DEPENDS@  cpio
+  gettext
+  libelf
+  openssl
+  pahole
+  perl
+  python
+  tar
+  xxhash
+  xz
+  zstd
+)
+options=(!debug !strip !lto)
+
+# 7.5rc1 -> 7.5-rc1 (a git.kernel.org snapshot, unsigned); 7.4 and 7.4.1 -> cdn.kernel.org
+_srcver=${pkgver/rc/-rc}
+_srcname=linux-$_srcver
+if [[ $pkgver = *rc* ]]; then
+  source=("$_srcname.tar.gz::https://git.kernel.org/torvalds/t/$_srcname.tar.gz")
+else
+  source=("https://cdn.kernel.org/pub/linux/kernel/v${pkgver%%.*}.x/$_srcname.tar."{xz,sign})
+fi
+_patches=()
+source+=(config config.required "${_patches[@]}")
+validpgpkeys=(
+  ABAF11C65A2970B130ABE3C479BE3E4300411886  # Linus Torvalds
+  647F28654894E3BD457199BE38DBBDC86092693E  # Greg Kroah-Hartman
+)
+sha256sums=()
+
+export KBUILD_BUILD_HOST=buildbot
+export KBUILD_BUILD_USER=$pkgbase
+export KBUILD_BUILD_TIMESTAMP="$(date -Ru${SOURCE_DATE_EPOCH:+d @$SOURCE_DATE_EPOCH})"
+@COMPILER_EXPORT@
+prepare() {
+  cd $_srcname
+
+  echo "Setting version..."
+  echo "-$pkgrel" > localversion.10-pkgrel
+  echo "${pkgbase#linux}" > localversion.20-pkgname
+
+  local src
+  for src in "${_patches[@]}"; do
+    echo "Applying patch $src..."
+    patch -Np1 < "../$src"
+  done
+
+  echo "Setting config..."
+  cp ../config .config
+  make olddefconfig
+  diff -u ../config .config || :
+
+  echo "Checking that nothing the machine needs was lost..."
+  local name symbols symbol lost=0
+  while read -r name symbols; do
+    [[ -z $name || $name = \#* ]] && continue
+    for symbol in $symbols; do
+      grep -q "^CONFIG_$symbol=[ym]$" .config && continue 2
+    done
+    echo "  missing: $name ($symbols)"
+    lost=1
+  done < ../config.required
+  if (( lost )); then
+    echo "This release wouldn't build what the machine needs: run kernel-tailor config again."
+    return 1
+  fi
+
+  make -s kernelrelease > version
+  echo "Prepared $pkgbase version $(<version)"
+}
+
+build() {
+  cd $_srcname
+
+  # buildbot exports KCFLAGS=-march=...; -O3 is added the same way
+  export KCFLAGS="${KCFLAGS-} -O3"
+
+  make all
+  make -C tools/bpf/bpftool vmlinux.h feature-clang-bpf-co-re=1
+}
+
+_package() {
+  pkgdesc="The $pkgdesc kernel and modules"
+  depends=(coreutils initramfs kmod)
+  optdepends=(
+    "$pkgbase-headers: headers and scripts for building modules"
+    'linux-firmware: firmware images needed for some devices'
+    'scx-scheds: to use sched-ext schedulers'
+    'wireless-regdb: to set the correct wireless channels of your country'
+  )
+  provides=(NTSYNC-MODULE WIREGUARD-MODULE)
+
+  cd $_srcname
+  local modulesdir="$pkgdir/usr/lib/modules/$(<version)"
+
+  echo "Installing boot image..."
+  install -Dm644 "$(make -s image_name)" "$modulesdir/vmlinuz"
+  echo "$pkgbase" | install -Dm644 /dev/stdin "$modulesdir/pkgbase"
+
+  echo "Installing modules..."
+  ZSTD_CLEVEL=19 make INSTALL_MOD_PATH="$pkgdir/usr" INSTALL_MOD_STRIP=1 \
+    DEPMOD=/doesnt/exist modules_install
+
+  rm "$modulesdir"/build
+}
+
+_package-headers() {
+  pkgdesc="Headers and scripts for building modules for the $pkgdesc kernel"
+  depends=(binutils glibc libelf libgcc openssl pahole xxhash zlib zstd)
+  provides=(LINUX-HEADERS)
+
+  cd $_srcname
+  local builddir="$pkgdir/usr/lib/modules/$(<version)/build"
+
+  echo "Installing build files..."
+  install -Dt "$builddir" -m644 .config Makefile Module.symvers System.map \
+    localversion.* version vmlinux tools/bpf/bpftool/vmlinux.h
+  install -Dt "$builddir/kernel" -m644 kernel/Makefile
+  install -Dt "$builddir/arch/x86" -m644 arch/x86/Makefile
+  cp -t "$builddir" -a scripts
+  ln -srt "$builddir" "$builddir/scripts/gdb/vmlinux-gdb.py"
+
+  if [[ $(scripts/config -s CONFIG_HAVE_STACK_VALIDATION) = y ]]; then
+    install -Dt "$builddir/tools/objtool" tools/objtool/objtool
+  fi
+
+  if [[ $(scripts/config -s CONFIG_DEBUG_INFO_BTF_MODULES) = y ]]; then
+    install -Dt "$builddir/tools/bpf/resolve_btfids" tools/bpf/resolve_btfids/resolve_btfids
+  fi
+
+  echo "Installing headers..."
+  cp -t "$builddir" -a include
+  cp -t "$builddir/arch/x86" -a arch/x86/include
+  install -Dt "$builddir/arch/x86/kernel" -m644 arch/x86/kernel/asm-offsets.s
+  install -Dt "$builddir/drivers/md" -m644 drivers/md/*.h
+  install -Dt "$builddir/net/mac80211" -m644 net/mac80211/*.h
+
+  echo "Installing KConfig files..."
+  find . -name 'Kconfig*' -exec install -Dm644 {} "$builddir/{}" \;
+
+  echo "Removing unneeded architectures..."
+  local arch
+  for arch in "$builddir"/arch/*/; do
+    [[ $arch = */x86/ ]] && continue
+    rm -r "$arch"
+  done
+
+  rm -r "$builddir/Documentation"
+  find -L "$builddir" -type l -delete
+  find "$builddir" -type f -name '*.o' -delete
+
+  echo "Stripping build tools..."
+  local file
+  while read -rd '' file; do
+    case "$(file -Sib "$file")" in
+      application/x-sharedlib\;*) strip $STRIP_SHARED "$file" ;;
+      application/x-archive\;*) strip $STRIP_STATIC "$file" ;;
+      application/x-executable\;*) strip $STRIP_BINARIES "$file" ;;
+      application/x-pie-executable\;*) strip $STRIP_SHARED "$file" ;;
+    esac
+  done < <(find "$builddir" -type f -perm -u+x ! -name vmlinux -print0)
+
+  echo "Stripping vmlinux..."
+  strip $STRIP_STATIC "$builddir/vmlinux"
+
+  mkdir -p "$pkgdir/usr/src"
+  ln -sr "$builddir" "$pkgdir/usr/src/$pkgbase"
+}
+
+pkgname=("$pkgbase" "$pkgbase-headers")
+for _p in "${pkgname[@]}"; do
+  eval "package_$_p() {
+    $(declare -f "_package${_p#$pkgbase}")
+    _package${_p#$pkgbase}
+  }"
+done

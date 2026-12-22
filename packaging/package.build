@@ -1,0 +1,45 @@
+# Maintainer: adelmonte
+# Builds from a source tarball made with `git archive`.
+pkgname=kernel-tailor
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Builds a kernel configuration and build file for one machine from what that machine uses"
+arch=('x86_64')
+license=('GPL-3.0-or-later')
+depends=('glibc' 'gcc-libs' 'bison' 'coreutils' 'curl' 'flex' 'gcc' 'gnupg' 'kmod' 'make' 'pahole' 'perl' 'tar' 'xz')
+optdepends=('buildbot: to send the build file to a build server'
+            'clang: compiler = "clang", the default'
+            'lld: compiler = "clang", the default'
+            'llvm: compiler = "clang", the default')
+makedepends=('cargo')
+options=('!lto')
+backup=('etc/kernel-tailor.toml' 'etc/kernel-tailor/modules.extra')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+prepare() {
+    cd "$pkgname-$pkgver"
+    cargo fetch --locked
+}
+
+build() {
+    cd "$pkgname-$pkgver"
+    cargo build --frozen --release
+}
+
+check() {
+    cd "$pkgname-$pkgver"
+    cargo test --frozen --release -q
+}
+
+package() {
+    cd "$pkgname-$pkgver"
+    install -Dm755 "target/${CARGO_BUILD_TARGET:-.}/release/kernel-tailor" "$pkgdir/usr/bin/kernel-tailor"
+    install -Dm644 data/generic.config "$pkgdir/usr/share/kernel-tailor/generic.config"
+    install -Dm644 data/keep.list "$pkgdir/usr/share/kernel-tailor/keep.list"
+    install -Dm644 contrib/kernel-tailor-scan.toml "$pkgdir/usr/lib/supervisor/kernel-tailor-scan.toml"
+    install -Dm644 contrib/kernel-tailor.toml "$pkgdir/etc/kernel-tailor.toml"
+    install -Dm644 contrib/modules.extra "$pkgdir/etc/kernel-tailor/modules.extra"
+    install -Dm644 README.md "$pkgdir/usr/share/doc/kernel-tailor/README.md"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/kernel-tailor/LICENSE"
+}
